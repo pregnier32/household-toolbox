@@ -3,12 +3,15 @@ import { getHouseholdDataSession } from '@/lib/session';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { getUsedTrialToolIds, toolOffersTrial } from '@/lib/user-tool-entitlements';
 import { dollarsToCents, formatCents } from '@/lib/account-pricing';
+import { countPricedOwnedTools, isIncludedFreeTool } from '@/lib/included-free-tool';
 import { getAccountPricingState } from '@/lib/load-account-pricing';
 import { loadToolAccessPolicy, toolAccessNotice, unverifiedToolAccessNotice } from '@/lib/billing-access';
 
 function offerNoteForTool(input: {
   owned: boolean;
   trialEligible: boolean;
+  priorTrialUsed: boolean;
+  offersTrial: boolean;
   specificallyCovered: boolean;
   freeSlotsRemaining: number;
   shelfCents: number;
@@ -16,6 +19,8 @@ function offerNoteForTool(input: {
   if (input.owned || input.shelfCents <= 0) return null;
   if (input.trialEligible) return '7-day free trial. No payment is required to start.';
   if (input.specificallyCovered) return 'Free through a promotion.';
+  if (input.priorTrialUsed) return 'Not eligible for 7-day free trial due to prior usage.';
+  if (!input.offersTrial) return '';
   if (input.freeSlotsRemaining > 0) return 'Included with your account.';
   return `Expected cost ${formatCents(input.shelfCents)} per month. Payment setup will be required later. No payment is collected now.`;
 }
@@ -152,10 +157,20 @@ export async function GET() {
         .filter((promotion) => promotion.benefitType === 'specific_tools')
         .flatMap((promotion) => promotion.toolIds),
     );
+    const priceByToolId = new Map(allTools.map((tool) => [tool.id, Number(tool.price) || 0]));
+    const pricedOwnedCount = countPricedOwnedTools(ownedToolIds, priceByToolId, coveredToolIds);
+    const freeSlots = pricing ? pricing.freeSlots : 2;
 
     // Attach icons to tools and mark if user owns them
     const toolsWithIcons = allTools?.map((tool) => {
       const offersTrial = toolOffersTrial(tool);
+      const includedFree = isIncludedFreeTool({
+        owned: ownedToolIds.has(tool.id),
+        shelfCents: dollarsToCents(Number(tool.price) || 0),
+        specificallyCovered: coveredToolIds.has(tool.id),
+        pricedOwnedCount,
+        freeSlots,
+      });
       return {
         ...tool,
         icons: iconsByTool[tool.id] || {},
@@ -167,13 +182,18 @@ export async function GET() {
         trialEligible: offersTrial && !usedTrialToolIds.has(tool.id),
         trialStatus: null,
         trialEndDate: null,
-        offerNote: offerNoteForTool({
-          owned: ownedToolIds.has(tool.id),
-          trialEligible: offersTrial && !usedTrialToolIds.has(tool.id),
-          specificallyCovered: coveredToolIds.has(tool.id),
-          freeSlotsRemaining: pricing?.freeSlotsRemaining ?? 0,
-          shelfCents: dollarsToCents(Number(tool.price) || 0),
-        }),
+        includedFree,
+        offerNote: includedFree
+          ? null
+          : offerNoteForTool({
+              owned: ownedToolIds.has(tool.id),
+              trialEligible: offersTrial && !usedTrialToolIds.has(tool.id),
+              priorTrialUsed: usedTrialToolIds.has(tool.id),
+              offersTrial,
+              specificallyCovered: coveredToolIds.has(tool.id),
+              freeSlotsRemaining: pricing?.freeSlotsRemaining ?? 0,
+              shelfCents: dollarsToCents(Number(tool.price) || 0),
+            }),
       };
     });
 

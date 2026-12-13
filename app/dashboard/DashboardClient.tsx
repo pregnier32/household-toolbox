@@ -13,6 +13,7 @@ import { ToolboxPanel } from './components/ToolboxPanel';
 import { StorePanel } from './components/StorePanel';
 import { AdminOverviewPanel } from './components/AdminOverviewPanel';
 import { TOOL_ACCESS_UNVERIFIED_MESSAGE } from '@/lib/tool-access-policy';
+import { shouldLandOnStore } from '@/lib/dashboard-landing';
 import type { DashboardTab, Tool, User } from './types';
 
 export function DashboardClient({ user }: { user: User }) {
@@ -41,6 +42,8 @@ export function DashboardClient({ user }: { user: User }) {
 
   const isSuperAdmin = user.userStatus === 'superadmin';
   const isHouseholdAdmin = user.householdRole !== 'user';
+  const initialLandingAppliedRef = useRef(false);
+  const userChoseTabRef = useRef(false);
 
   const loadTools = useCallback(() => {
     setIsLoadingTools(true);
@@ -54,9 +57,24 @@ export function DashboardClient({ user }: { user: User }) {
         }
         setTools(data.tools);
         const notice = data.accessNotice;
+        const accessNoticeUnverified = !(notice && typeof notice.unverified === 'boolean') || notice.unverified;
         setAccessNotice(notice && typeof notice.unverified === 'boolean'
           ? notice
           : { locked: false, unverified: true, message: TOOL_ACCESS_UNVERIFIED_MESSAGE });
+        if (!initialLandingAppliedRef.current && !accessNoticeUnverified) {
+          initialLandingAppliedRef.current = true;
+          const params = new URLSearchParams(window.location.search);
+          if (shouldLandOnStore({
+            canOpenStore: isHouseholdAdmin,
+            tools: data.tools,
+            requestedToolsTab: params.get('tab') === 'tools' || params.get('open') === 'address-book',
+            userChoseTab: userChoseTabRef.current,
+            accessUnverified: false,
+          })) {
+            setActiveTab('store');
+            setActiveToolId(null);
+          }
+        }
         setIsLoadingTools(false);
       })
       .catch((error) => {
@@ -64,7 +82,7 @@ export function DashboardClient({ user }: { user: User }) {
         setAccessNotice({ locked: false, unverified: true, message: TOOL_ACCESS_UNVERIFIED_MESSAGE });
         setIsLoadingTools(false);
       });
-  }, []);
+  }, [isHouseholdAdmin]);
 
   useEffect(() => {
     loadTools();
@@ -190,6 +208,7 @@ export function DashboardClient({ user }: { user: User }) {
               {isSuperAdmin && (
                 <AdminMenu
                   onOverviewClick={() => {
+                    userChoseTabRef.current = true;
                     setActiveTab('overview');
                     setActiveToolId(null);
                   }}
@@ -208,6 +227,7 @@ export function DashboardClient({ user }: { user: User }) {
           <div className="mx-auto flex min-w-0 max-w-7xl flex-wrap px-4 sm:px-6 lg:px-8">
             <button
               onClick={() => {
+                userChoseTabRef.current = true;
                 setActiveTab('tools');
               }}
               className={`px-4 py-2 text-sm font-medium transition-colors ${
@@ -218,6 +238,7 @@ export function DashboardClient({ user }: { user: User }) {
             </button>
             <button
               onClick={() => {
+                userChoseTabRef.current = true;
                 setActiveTab('calendar');
                 setActiveToolId(null);
               }}
@@ -230,6 +251,7 @@ export function DashboardClient({ user }: { user: User }) {
             {isHouseholdAdmin && (
               <button
                 onClick={() => {
+                  userChoseTabRef.current = true;
                   setActiveTab('store');
                   setActiveToolId(null);
                 }}
@@ -343,6 +365,7 @@ export function DashboardClient({ user }: { user: User }) {
           onBuy={handleBuy}
           isBuying={isBuying}
           buyMessage={buyMessage}
+          toolboxToolCount={tools.filter((item) => item.isOwned === true && item.isActive === true).length}
         />
       </GoalsProvider>
     </main>

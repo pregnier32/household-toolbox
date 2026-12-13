@@ -32,6 +32,7 @@ export type Tool = {
   offers_trial?: boolean;
   trialEligible?: boolean;
   offerNote?: string | null;
+  includedFree?: boolean;
   trialStatus?: string | null;
   trialEndDate?: string | null;
   icons: {

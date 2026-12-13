@@ -21,6 +21,7 @@ type Tool = {
   trialEligible?: boolean;
   offers_trial?: boolean;
   offerNote?: string | null;
+  includedFree?: boolean;
   icons: {
     default?: ToolIcon;
     coming_soon?: ToolIcon;
@@ -35,9 +36,10 @@ type ToolModalProps = {
   onBuy: (toolId: string) => Promise<void>;
   isBuying?: boolean;
   buyMessage?: { type: 'success' | 'error'; text: string } | null;
+  toolboxToolCount?: number;
 };
 
-export function ToolModal({ tool, isOpen, onClose, onBuy, isBuying = false, buyMessage }: ToolModalProps) {
+export function ToolModal({ tool, isOpen, onClose, onBuy, isBuying = false, buyMessage, toolboxToolCount = 0 }: ToolModalProps) {
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === 'light';
   const trialNoticeWrapClass = isLight
@@ -48,13 +50,17 @@ export function ToolModal({ tool, isOpen, onClose, onBuy, isBuying = false, buyM
     : 'text-sm text-amber-300 text-center';
   const trialNotice = !tool
     ? ''
-    : tool.offerNote ||
+    : tool.offerNote === ''
+      ? ''
+      : tool.offerNote ||
       (tool.offers_trial === false
         ? `Expected cost $${tool.price.toFixed(2)} per month. Payment setup will be required later. No payment is collected now.`
         : tool.trialEligible === false
-          ? 'You already used the 7-day trial for this tool. If it is not covered, payment setup will be required later. No payment is collected now.'
+          ? 'Not eligible for 7-day free trial due to prior usage.'
           : '7-day free trial. No payment is required to start.');
-  const showFreeToolsLine = trialNotice === '7-day free trial. No payment is required to start.';
+  const showFreeToolsLine = trialNotice === '7-day free trial. No payment is required to start.' && toolboxToolCount < 2;
+  const includedFree = Boolean(tool?.includedFree);
+  const showIncludedFreeToolsLine = toolboxToolCount < 2;
 
   // Close modal on Escape key
   useEffect(() => {
@@ -134,6 +140,17 @@ export function ToolModal({ tool, isOpen, onClose, onBuy, isBuying = false, buyM
           <p className="text-lg font-medium text-emerald-400 mb-4 text-center">
             Included — no monthly charge
           </p>
+        ) : includedFree ? (
+          <>
+            <p className={`text-4xl font-medium text-emerald-400 text-center ${showIncludedFreeToolsLine ? 'mb-2' : 'mb-4'}`}>
+              Free
+            </p>
+            {showIncludedFreeToolsLine && (
+              <p className="mb-4 text-center text-sm text-slate-300">
+                Your first 2 tools are always free.
+              </p>
+            )}
+          </>
         ) : (
           <>
             <p className="text-lg font-medium text-emerald-400 mb-4 text-center">
@@ -141,9 +158,11 @@ export function ToolModal({ tool, isOpen, onClose, onBuy, isBuying = false, buyM
             </p>
             {tool.status !== 'coming_soon' && tool.status !== 'custom' && (
               <>
-                <div className={trialNoticeWrapClass}>
-                  <p className={trialNoticeTextClass}>{trialNotice}</p>
-                </div>
+                {trialNotice && (
+                  <div className={trialNoticeWrapClass}>
+                    <p className={trialNoticeTextClass}>{trialNotice}</p>
+                  </div>
+                )}
                 {showFreeToolsLine && (
                   <p className="-mt-2 mb-4 text-center text-sm text-slate-300">
                     Your first 2 tools are always free.
@@ -175,7 +194,7 @@ export function ToolModal({ tool, isOpen, onClose, onBuy, isBuying = false, buyM
               disabled={isBuying}
               className="w-full rounded-lg bg-emerald-500 px-4 py-3 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {isBuying ? 'Processing...' : 'Buy'}
+              {isBuying ? 'Adding...' : 'Add to your Tool Box'}
             </button>
           </div>
         )}

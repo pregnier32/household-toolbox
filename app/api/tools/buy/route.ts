@@ -5,8 +5,46 @@ import { ensureToolEntitlement, toolOffersTrial } from '@/lib/user-tool-entitlem
 import { ownershipShelfPrice } from '@/lib/ownership-price';
 import { toolAccessSyncResponse } from '@/lib/billing-access';
 import { deleteUserTool } from '@/lib/user-data-deletion';
+import { countPricedOwnedTools } from '@/lib/included-free-tool';
+import { dollarsToCents } from '@/lib/account-pricing';
+
+async function addedWithinFreeSlots(userId: string, toolId: string): Promise<boolean> {
+  const { getAccountPricingState } = await import('@/lib/load-account-pricing');
+  const state = await getAccountPricingState(userId, new Date());
+  const freeSlots = state ? state.freeSlots : 2;
+  if (freeSlots <= 0) return false;
+
+  const coveredToolIds = new Set(
+    (state?.activePromotions ?? [])
+      .filter((promotion) => promotion.benefitType === 'specific_tools')
+      .flatMap((promotion) => promotion.toolIds),
+  );
+  if (coveredToolIds.has(toolId)) return false;
+
+  const { data: owned, error } = await supabaseServer
+    .from('users_tools')
+    .select('tool_id, price')
+    .eq('user_id', userId)
+    .in('status', ['active', 'removing']);
+  if (error) return false;
+
+  const priceByToolId = new Map<string, number>();
+  for (const row of owned ?? []) {
+    priceByToolId.set(row.tool_id, Number(row.price ?? 0));
+  }
+  const addedPrice = priceByToolId.get(toolId) ?? 0;
+  if (dollarsToCents(addedPrice) <= 0) return false;
+
+  const pricedOwnedCount = countPricedOwnedTools(
+    (owned ?? []).map((row) => row.tool_id),
+    priceByToolId,
+    coveredToolIds,
+  );
+  return pricedOwnedCount <= freeSlots;
+}
 
 async function purchaseMessage(userId: string, toolId: string, trialGranted: boolean): Promise<string> {
+  if (await addedWithinFreeSlots(userId, toolId)) return 'Added to your Tool Box.';
   if (trialGranted) return '7-day free trial started. No payment is required to start.';
   const { getAccountPricingState } = await import('@/lib/load-account-pricing');
   const { formatCents } = await import('@/lib/account-pricing');
